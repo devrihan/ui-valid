@@ -1,4 +1,4 @@
-# Setup
+# LOAM dashboard validator: setup
 
 ```bash
 git clone https://github.com/devrihan/ui-valid.git
@@ -16,3 +16,20 @@ Start it:
 ```bash
 python -m loam_validator ui --no-open
 ```
+
+## Database tunnel
+
+The validator reads `loam_db` through an SSH tunnel to the prod server. Each person needs their own
+SSH user and key on that server (ask whoever manages it). Don't share keys.
+
+Add this to `~/.bashrc` (Git Bash):
+
+```bash
+alias prod_tunnel='ssh -i ~/.ssh/<your_key> -N -o ServerAliveInterval=60 -L 5434:127.0.0.1:5432 <your_user>@<prod-db-server>'
+```
+
+Run `prod_tunnel` and leave that window open. In `.env` set `LOAM_DB_HOST=127.0.0.1`,
+`LOAM_DB_PORT=5434`, and `LOAM_DB_PASSWORD` to the database password.
+
+On a server that can reach the database directly, skip the tunnel and set `LOAM_DB_HOST` /
+`LOAM_DB_PORT` to the database's address.
