@@ -33,3 +33,13 @@ Run `prod_tunnel` and leave that window open. In `.env` set `LOAM_DB_HOST=127.0.
 
 On a server that can reach the database directly, skip the tunnel and set `LOAM_DB_HOST` /
 `LOAM_DB_PORT` to the database's address.
+
+## run_prod.sh
+
+`./run_prod.sh ui` starts the validator with the DB password taken from the `secret` tool
+(`secret get rihan_prod_loam_ro_pw`), so the password isn't saved in a file. It only works where that
+tool is installed. Otherwise put `LOAM_DB_PASSWORD` in `.env` and run:
+
+```bash
+python -m loam_validator ui --no-open
+```
