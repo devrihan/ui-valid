@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script id="data" type="application/json">/*__DATA__*/</script>
+<script>
+(() => {
+  const DATA = JSON.parse(document.getElementById('data').textContent);
+
+  // Order and wording of the issue groups.
+  const GROUPS = [
+    ['individual_student_marks', 'Individual student marks', 'Each student’s total score on the exam.'],
+    ['section_average', 'Section average', 'Class average for the exam: section average card, dashboard class average, By Exam chart.'],
+    ['chapter_average', 'Chapter average', 'Class average per chapter (/chapter page, dashboard and exam By Chapter charts).'],
+    ['question_stats', 'Question stats', 'Class average per question (/question page vs exam Analysis tab).'],
+    ['student_chapter_stats', 'Student chapter stats', 'Marks per student per chapter, and each student’s strongest / weakest chapter.'],
+    ['chapter_max_marks', 'Chapter max marks', 'Marks each chapter was worth in the exam.'],
+    ['question_max_marks', 'Question max marks', 'Marks each question was worth.'],
+    ['question_mapping', 'Question mapping', 'Which chapter and concept each question belongs to.'],
+    ['exam_overview', 'Exam overview', 'Dashboard exam list: max marks, dates, score bands.'],
+    ['display_anomaly', 'Display anomalies', 'The page itself looks wrong: repeated bars or rows, rows left over after paging, unreadable values.'],
+    ['run_error', 'Run errors', 'Steps the validator could not complete for this class. Values behind them were not checked.'],
+  ];
+  const GROUP_COLORS = {
+    individual_student_marks: '#e76e4f', section_average: '#133951', chapter_average: '#2a9d8f',
+    question_stats: '#4f46e5', student_chapter_stats: '#d97706', chapter_max_marks: '#0e7490',
+    question_max_marks: '#7c3aed', question_mapping: '#be185d', exam_overview: '#64748b',
+    display_anomaly: '#94a3b8', run_error: '#b91c1c',
+  };
+  const GROUP_TITLE = Object.fromEntries(GROUPS.map(([k, t]) => [k, t]));
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') el.style.cssText = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid == null || kid === false) continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+  const issueCount = (c) => c.issues.length;
+  const hasRunError = (c) => c.status === 'failed' || c.issues.some((i) => i.group === 'run_error');
+
+  function statusPill(c) {
+    if (c.status === 'failed') return h('span', { class: 'pill bad' }, 'Run failed');
+    const n = issueCount(c);
+    if (hasRunError(c)) return h('span', { class: 'pill warn' }, 'Partly checked');
+    if (n === 0) return h('span', { class: 'pill ok' }, 'Clean');
+    return h('span', { class: 'pill bad' }, plural(n, 'issue'));
+  }
+  function kindClass(kind) {
+    if (kind === 'Database mismatch') return 'db';
+    if (kind === 'Missing on page') return 'missing';
+    if (kind === 'Pages disagree') return 'pages';
+    if (kind === 'Run error') return 'error';
+    return 'anomaly';
+  }
+  function countsByGroup(issues) {
+    const m = {};
+    for (const i of issues) m[i.group] = (m[i.group] || 0) + 1;
+    return m;
+  }
+  const gradeLabel = () => DATA.grades.length === 1 ? `Grade ${DATA.grades[0]}` : `Grades ${DATA.grades.join(', ')}`;
+
+  // ── home ──────────────────────────────────────────────────────────────────
+  function renderHome() {
+    const app = document.getElementById('app');
+    app.replaceChildren();
+    const classes = DATA.classes;
+    const totalIssues = classes.reduce((s, c) => s + issueCount(c), 0);
+    const exams = classes.reduce((s, c) => s + c.exams.length, 0);
+    const compared = classes.reduce((s, c) => s + Object.entries(c.checks)
+      .filter(([g]) => g !== 'display_anomaly' && g !== 'run_error')
+      .reduce((t, [, v]) => t + v.compared, 0), 0);
+    const runErrors = classes.filter(hasRunError).length;
+
+    app.append(
+      topbar(),
+      h('h1', {}, `${gradeLabel()} · Data validation`),
+      h('p', { class: 'sub' }, `${plural(classes.length, 'class', 'classes')} (subject × section), ${plural(exams, 'exam')} · generated ${DATA.generated_at}`),
+      dbBanner(),
+      h('div', { class: 'kpis' },
+        kpi('Classes checked', classes.length),
+        kpi('Exams checked', exams),
+        kpi('Values compared', compared),
+        kpi('Issues found', totalIssues, totalIssues ? 'bad' : 'ok'),
+        kpi('Classes with run errors', runErrors, runErrors ? 'bad' : 'ok'),
+      ),
+    );
+
+    const bySubject = {};
+    classes.forEach((c, idx) => (bySubject[c.subject] ||= []).push([c, idx]));
+    for (const subject of Object.keys(bySubject).sort((a, b) => a.localeCompare(b))) {
+      const list = bySubject[subject].sort(([a], [b]) => a.grade_section.localeCompare(b.grade_section, undefined, { numeric: true }));
+      const n = list.reduce((s, [c]) => s + issueCount(c), 0);
+      app.append(h('section', { class: 'subject' },
+        h('div', { class: 'subject-head' },
+          h('h2', {}, subject),
+          h('span', { class: 'sub' }, `${plural(list.length, 'section')} · ${plural(n, 'issue')}`)),
+        h('div', { class: 'grid' }, list.map(([c, idx]) => classCard(c, idx))),
+      ));
+    }
+    app.append(footer());
+  }
+
+  function kpi(label, value, tone) {
+    return h('div', { class: `kpi ${tone || ''}` }, h('div', { class: 'label' }, label), h('div', { class: 'value' }, value.toLocaleString()));
+  }
+
+  function classCard(c, idx) {
+    const groups = Object.entries(countsByGroup(c.issues)).sort((a, b) => b[1] - a[1]);
+    const n = issueCount(c);
+    return h('a', { class: 'card', href: `#/class/${idx}`, 'aria-label': `${c.subject} ${c.grade_section}: ${plural(n, 'issue')}` },
+      h('div', { class: 'row' }, h('span', { class: 'gs' }, c.grade_section), statusPill(c)),
+      h('div', { class: `count ${n ? '' : 'zero'}` }, h('b', {}, n), n === 1 ? 'issue' : 'issues', ` · ${plural(c.exams.length, 'exam')}`),
+      h('div', { class: 'stack', title: groups.map(([g, k]) => `${GROUP_TITLE[g] || g}: ${k}`).join('\n') },
+        n ? groups.map(([g, k]) => h('span', { style: `width:${(100 * k / n).toFixed(2)}%;background:${GROUP_COLORS[g] || '#888'}` })) : null),
+      h('div', { class: 'tops' }, n
+        ? groups.slice(0, 2).map(([g, k]) => h('div', {}, `${k} · ${GROUP_TITLE[g] || g}`))
+        : h('div', {}, 'No mismatches found')),
+    );
+  }
+
+  // ── class detail ──────────────────────────────────────────────────────────
+  const state = { exam: 'all', q: '', open: new Set(), showAll: new Set() };
+
+  function renderClass(idx) {
+    const c = DATA.classes[idx];
+    if (!c) { location.hash = ''; return; }
+    const app = document.getElementById('app');
+    app.replaceChildren();
+
+    const head = h('div', { class: 'detail-head' },
+      h('div', {},
+        h('div', { class: 'crumbs' }, `${gradeLabel()} › ${c.subject}`),
+        h('h1', {}, `${c.subject} · ${c.grade_section}`),
+        h('p', { class: 'sub' }, `${plural(c.exams.length, 'exam')}${c.exams.length ? ': ' + c.exams.join(', ') : ''} · ${c.values.toLocaleString()} values read`)),
+      statusPill(c));
+
+    const chips = h('div', { class: 'chips' }, GROUPS
+      .filter(([g]) => g !== 'display_anomaly' && g !== 'run_error' && (c.checks[g] || {}).compared)
+      .map(([g, title]) => {
+        const { compared, failed } = c.checks[g];
+        return h('span', { class: `chip ${failed ? 'fail' : 'pass'}` },
+          h('span', { class: 'mark' }, failed ? '✕' : '✓'), title,
+          h('span', { class: 'n' }, failed ? `${failed} of ${compared}` : `${compared} ok`));
+      }));
+
+    const examButtons = ['all', ...c.exams].map((e) => h('button', {
+      type: 'button', 'aria-pressed': String(state.exam === e),
+      onclick: () => { state.exam = e; renderClass(idx); },
+    }, e === 'all' ? 'All exams' : e));
+    const search = h('input', {
+      class: 'search', type: 'search', placeholder: 'Search item, value, page…', value: state.q,
+      oninput: (ev) => { state.q = ev.target.value; drawGroups(); },
+      'aria-label': 'Search issues',
+    });
+    const groupsBox = h('div', {});
+    const controls = h('div', { class: 'controls' },
+      c.exams.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Exam' }, examButtons) : null,
+      search,
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => { document.querySelectorAll('details.group').forEach((d) => (d.open = true)); } }, 'Expand all'),
+      h('button', { class: 'linkbtn', type: 'button', onclick: () => { document.querySelectorAll('details.group').forEach((d) => (d.open = false)); } }, 'Collapse all'));
+
+    app.append(
+      topbar(),
+      h('a', { class: 'back', href: '#' }, '← All classes'),
+      head,
+      DATA.db_compared ? null : dbBanner(),
+      h('div', { class: 'section-title' }, 'Checks run for this class'),
+      chips.childElementCount ? chips : h('p', { class: 'sub' }, 'No values could be compared for this class.'),
+      h('div', { class: 'section-title' }, 'Mismatches by type'),
+      controls,
+      groupsBox,
+      h('p', { class: 'foot' }, 'Files for this class (values, screenshots): ', h('code', {}, c.folder)),
+    );
+
+    function matches(i) {
+      if (state.exam !== 'all' && i.exam && i.exam !== state.exam) return false;
+      if (!state.q) return true;
+      const q = state.q.toLowerCase();
+      return [i.item, i.field, i.shown, i.expected, i.where, i.other_where, i.note, i.kind, i.exam]
+        .some((v) => v && String(v).toLowerCase().includes(q));
+    }
+
+    function drawGroups() {
+      groupsBox.replaceChildren();
+      const shown = c.issues.filter(matches);
+      if (!shown.length) {
+        groupsBox.append(h('div', { class: 'empty' },
+          h('div', { class: 'big' }, '✓'),
+          h('div', {}, c.issues.length ? 'No issues match this filter.' : 'No mismatches found for this class.')));
+        return;
+      }
+      for (const [g, title, desc] of GROUPS.concat([['other', 'Other', '']])) {
+        const rows = shown.filter((i) => (i.group in GROUP_TITLE ? i.group : 'other') === g);
+        if (!rows.length) continue;
+        const key = `${idx}:${g}`;
+        const limit = state.showAll.has(key) ? rows.length : 100;
+        const details = h('details', {
+          class: `group ${g === 'display_anomaly' ? 'anomaly' : ''}`,
+          open: state.open.has(key) || state.open.size === 0,
+          ontoggle: (ev) => { ev.target.open ? state.open.add(key) : state.open.delete(key); },
+        },
+          h('summary', {},
+            h('span', { class: 'chev' }, '›'),
+            h('div', {}, h('div', { class: 'gtitle' }, title), desc ? h('div', { class: 'gdesc' }, desc) : null),
+            h('span', { class: 'gcount' }, rows.length)),
+          h('div', { class: 'tablewrap' }, issueTable(rows.slice(0, limit), c.exams.length > 1)),
+          rows.length > limit ? h('div', { class: 'more' }, `Showing ${limit} of ${rows.length}.`,
+            h('button', { class: 'linkbtn', type: 'button', onclick: () => { state.showAll.add(key); state.open.add(key); drawGroups(); } }, 'Show all')) : null,
+        );
+        groupsBox.append(details);
+      }
+    }
+    drawGroups();
+  }
+
+  function valueCell(text, cls) {
+    if (text == null || text === '') return h('td', { class: `val ${cls}` }, '—');
+    const s = String(text);
+    return h('td', { class: `val ${cls}` }, s.length > 40 ? h('span', { class: 'multi' }, s) : s);
+  }
+
+  function issueTable(rows, showExam) {
+    return h('table', {},
+      h('thead', {}, h('tr', {},
+        h('th', {}, 'Type'), showExam ? h('th', {}, 'Exam') : null, h('th', {}, 'Item'), h('th', {}, 'Field'),
+        h('th', {}, 'Page shows'), h('th', {}, 'Database / other page'), h('th', {}, 'Where'))),
+      h('tbody', {}, rows.map((i) => h('tr', {},
+        h('td', {}, h('span', { class: `kind ${kindClass(i.kind)}` }, i.kind)),
+        showExam ? h('td', {}, i.exam || '—') : null,
+        h('td', { class: 'item' }, i.item || '—'),
+        h('td', {}, i.field || '—'),
+        // Only a database value is "expected"; two disagreeing pages are both suspect.
+        valueCell(i.shown, i.kind === 'Pages disagree' ? '' : 'shown'),
+        valueCell(i.expected, i.kind === 'Pages disagree' ? '' : 'exp'),
+        h('td', { class: 'where' },
+          h('span', {}, i.where || ''),
+          i.other_where ? h('span', { class: 'arrow' }, `vs ${i.other_where}`) : null,
+          i.note ? h('div', { class: 'note' }, i.note) : null),
+      ))));
+  }
+
+  // ── shared ────────────────────────────────────────────────────────────────
+  function topbar() {
+    return h('div', { class: 'topbar' },
+      h('a', { class: 'brand', href: '#' }, h('span', { class: 'dot' }, 'L'), 'LOAM data validation'),
+      h('span', { class: 'meta' }, DATA.generated_at));
+  }
+  function dbBanner() {
+    return DATA.db_compared
+      ? h('div', { class: 'banner ok' }, h('span', { class: 'icon' }, '✓'), h('div', {}, h('b', {}, 'Compared against PostgreSQL'), DATA.db_note))
+      : h('div', { class: 'banner warn' }, h('span', { class: 'icon' }, '!'), h('div', {},
+          h('b', {}, 'Database comparison not run'), DATA.db_note,
+          ' Database mismatches will appear in the same groups once credentials are configured and the report is rebuilt.'));
+  }
+  function footer() {
+    return h('p', { class: 'foot' }, 'Run folder: ', h('code', {}, DATA.run_dir));
+  }
+
+  function route() {
+    const m = location.hash.match(/^#\/class\/(\d+)/);
+    if (m) {
+      state.exam = 'all'; state.q = ''; state.open = new Set(); state.showAll = new Set();
+      renderClass(Number(m[1]));
+    } else {
+      renderHome();
+    }
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+  route();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run validation · LOAM</title>
+<style>
+/*__CSS__*/
+.wrap { max-width: 980px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; margin-bottom: 18px; }
+.fields { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; }
+@media (max-width: 760px) { .fields { grid-template-columns: 1fr; } }
+label.f { display: block; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 6px; }
+.dd { position: relative; }
+.dd-btn, select.dd-btn { width: 100%; text-align: left; font: inherit; font-size: 14.5px; padding: 10px 34px 10px 12px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; appearance: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 55%, calc(100% - 12px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+.dd-btn:disabled { opacity: .55; cursor: not-allowed; }
+.dd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dd-menu { position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow-hover); max-height: 340px; overflow: auto; padding: 6px; }
+.dd-menu[hidden] { display: none; }
+.opt { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 7px; cursor: pointer; font-size: 14px; }
+.opt:hover { background: var(--surface-2); }
+.opt input { accent-color: var(--accent); width: 15px; height: 15px; }
+.opt.all { font-weight: 600; border-bottom: 1px solid var(--line); border-radius: 7px 7px 0 0; margin-bottom: 4px; }
+.grp { font-size: 11.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 8px 9px 3px; display: flex; justify-content: space-between; }
+.grp button { border: 0; background: none; color: var(--accent); font: inherit; font-size: 11.5px; cursor: pointer; text-transform: none; letter-spacing: 0; }
+.secgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 0 2px; }
+.secgrid .opt { padding: 6px; gap: 6px; white-space: nowrap; }
+.banner[hidden] { display: none; }
+.summary { margin-top: 16px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14px; }
+.summary b { font-weight: 650; }
+.adv { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-top: 14px; font-size: 13.5px; color: var(--muted); }
+.adv select { font: inherit; font-size: 13.5px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.actions { display: flex; gap: 12px; align-items: center; margin-top: 18px; }
+.btn { font: inherit; font-weight: 650; font-size: 15px; padding: 10px 22px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn.primary { background: var(--accent); color: var(--surface); }
+.btn.primary:disabled { opacity: .5; cursor: not-allowed; }
+.btn.ghost { background: transparent; border-color: var(--line-strong); color: var(--ink); }
+.btn.ok { background: var(--ok); color: #fff; }
+.err { color: var(--bad); font-size: 14px; }
+.progress { height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 14px 0 8px; }
+.progress span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .4s; }
+.progress.indeterminate span { width: 30% !important; animation: slide 1.4s ease-in-out infinite; }
+@keyframes slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+.stats { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); }
+.stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.spinner { width: 16px; height: 16px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+pre.log { font-family: var(--mono); font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; max-height: 230px; overflow: auto; white-space: pre-wrap; margin: 10px 0 0; color: var(--muted); }
+details.logbox summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 12px; }
+.runs td a { color: var(--accent); font-weight: 600; }
+.runs td { font-size: 13.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <span class="brand"><span class="dot">L</span>LOAM data validation</span>
+    <span class="meta">Runs on this computer against the prod dashboard and database</span>
+  </div>
+  <h1>Run a validation</h1>
+  <p class="sub" style="margin-bottom:22px">Pick an exam, then narrow it to classes and sections if you want. Leave a list on “All” to include everything.</p>
+
+  <div class="panel" id="form">
+    <div id="loadErr" class="banner warn" hidden></div>
+    <div class="fields">
+      <div><label class="f" for="exam">Exam</label>
+        <select id="exam" class="dd-btn" disabled><option>Loading exams…</option></select></div>
+      <div><label class="f">Class</label><div class="dd" id="ddClass"></div></div>
+      <div><label class="f">Section</label><div class="dd" id="ddSection"></div></div>
+    </div>
+    <div class="summary" id="summary">—</div>
+    <div class="adv">
+      <label>Student detail pages
+        <select id="maxStudents">
+          <option value="0">every student</option>
+          <option value="5">first 5 per section (quicker)</option>
+          <option value="1">first 1 per section (quickest)</option>
+        </select></label>
+      <label>Browsers in parallel
+        <select id="workers"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="runBtn" disabled>Run</button>
+      <span class="err" id="runErr"></span>
+    </div>
+  </div>
+
+  <div class="panel" id="live" hidden></div>
+
+  <div class="section-title">Recent runs</div>
+  <div class="panel" style="padding:0"><div class="tablewrap" style="border-top:0"><table class="runs">
+    <thead><tr><th>Started</th><th>Exam</th><th>Scope</th><th>Status</th><th>Report</th></tr></thead>
+    <tbody id="runs"><tr><td colspan="5" class="sub">No runs yet.</td></tr></tbody>
+  </table></div></div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const byNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'checked') el.checked = !!v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+    return el;
+  }
+
+  const S = { exams: [], exam: null, classes: new Set(), sections: new Set(), active: null };
+  const examObj = () => S.exams.find((e) => e.label === S.exam);
+  const allClasses = () => Object.keys((examObj() || {}).grades || {}).sort(byNum);
+  // Classes whose sections the Section list offers: the picked classes, or all.
+  const offeredClasses = () => (S.classes.size ? [...S.classes] : allClasses()).sort(byNum);
+
+  // What will actually run: per class, the picked sections, or all of its sections.
+  function plan() {
+    const ex = examObj();
+    if (!ex) return null;
+    const picked = [...S.sections];
+    let classes = S.classes.size ? [...S.classes]
+      : picked.length ? [...new Set(picked.map((gs) => gs.split('-')[0]))] : allClasses();
+    classes = classes.sort(byNum);
+    const parts = [], gradeSections = [];
+    let n = 0;
+    for (const g of classes) {
+      const mine = picked.filter((gs) => gs.split('-')[0] === g).sort(byNum);
+      const secs = mine.length ? mine : (ex.grades[g] || []).map((s) => `${g}-${s}`);
+      gradeSections.push(...secs); n += secs.length;
+      parts.push(mine.length ? mine.join(', ') : `Class ${g} (all ${secs.length} sections)`);
+    }
+    const everything = !S.classes.size && !picked.length;
+    return { everything, gradeSections, classes, n, text: everything ? `All classes, all sections (${n})` : parts.join(' · ') };
+  }
+
+  // ── multi-select dropdowns ──
+  function dropdown(box, { label, render }) {
+    const btn = h('button', { type: 'button', class: 'dd-btn', 'aria-haspopup': 'true', 'aria-expanded': 'false' });
+    const menu = h('div', { class: 'dd-menu', hidden: true });
+    btn.addEventListener('click', (e) => { e.stopPropagation(); const open = menu.hidden; closeAll(); if (open) { render(menu); menu.hidden = false; btn.setAttribute('aria-expanded', 'true'); } });
+    menu.addEventListener('click', (e) => e.stopPropagation());
+    box.replaceChildren(btn, menu);
+    return { btn, menu, refresh() { btn.textContent = label(); if (!menu.hidden) render(menu); } };
+  }
+  function closeAll() { document.querySelectorAll('.dd-menu').forEach((m) => { m.hidden = true; m.previousSibling.setAttribute('aria-expanded', 'false'); }); }
+  document.addEventListener('click', closeAll);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
+  // Menus are built from nested arrays (groups of options): flatten before inserting.
+  const fillMenu = (menu, ...kids) => menu.replaceChildren(...kids.flat(3).filter((k) => k != null));
+  const check = (text, checked, onchange, cls) => h('label', { class: `opt ${cls || ''}` }, h('input', { type: 'checkbox', checked, onchange }), text);
+
+  const ddClass = dropdown($('ddClass'), {
+    label: () => S.classes.size ? [...S.classes].sort(byNum).map((g) => `Class ${g}`).join(', ') : 'All classes',
+    render(menu) {
+      fillMenu(menu, 
+        check('All classes', !S.classes.size, () => { S.classes.clear(); changed(); }, 'all'),
+        allClasses().map((g) => check(`Class ${g}`, S.classes.has(g), (e) => { e.target.checked ? S.classes.add(g) : S.classes.delete(g); changed(); })));
+    },
+  });
+  const ddSection = dropdown($('ddSection'), {
+    label: () => S.sections.size ? [...S.sections].sort(byNum).join(', ') : 'All sections',
+    render(menu) {
+      const ex = examObj();
+      fillMenu(menu, 
+        check('All sections', !S.sections.size, () => { S.sections.clear(); changed(); }, 'all'),
+        offeredClasses().map((g) => {
+          const secs = (ex.grades[g] || []).map((s) => `${g}-${s}`);
+          const allOn = secs.every((gs) => S.sections.has(gs));
+          return [
+            h('div', { class: 'grp' }, `Class ${g}`, h('button', { type: 'button', onclick: () => { secs.forEach((gs) => allOn ? S.sections.delete(gs) : S.sections.add(gs)); changed(); } }, allOn ? 'clear' : 'pick all')),
+            h('div', { class: 'secgrid' }, secs.map((gs) => check(gs, S.sections.has(gs), (e) => { e.target.checked ? S.sections.add(gs) : S.sections.delete(gs); changed(); }))),
+          ];
+        }));
+    },
+  });
+
+  function changed() {
+    // Drop picks that the current exam / classes no longer offer.
+    const classes = new Set(allClasses());
+    for (const g of [...S.classes]) if (!classes.has(g)) S.classes.delete(g);
+    const offered = new Set(offeredClasses().flatMap((g) => (examObj().grades[g] || []).map((s) => `${g}-${s}`)));
+    for (const gs of [...S.sections]) if (!offered.has(gs)) S.sections.delete(gs);
+    ddClass.refresh(); ddSection.refresh();
+    const p = plan();
+    $('summary').replaceChildren(p ? h('span', {}, 'Will check ', h('b', {}, S.exam), ' for ', h('b', {}, p.text),
+      ` — ${p.n} class-section${p.n === 1 ? '' : 's'} have marked papers, each with every subject the account can open. Class-sections that don’t list this exam on the dashboard are skipped.`) : '—');
+    $('runBtn').disabled = !p || !!S.active;
+    ddClass.btn.disabled = ddSection.btn.disabled = !p || !!S.active;
+    $('exam').disabled = !S.exams.length || !!S.active;
+  }
+
+  $('exam').addEventListener('change', (e) => { S.exam = e.target.value; S.classes.clear(); S.sections.clear(); changed(); });
+
+  async function loadOptions() {
+    try {
+      const r = await fetch('/api/options');
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.statusText);
+      S.exams = d.exams;
+      $('loadErr').hidden = true;
+      $('exam').replaceChildren(...S.exams.map((e) => h('option', { value: e.label }, e.label)));
+      S.exam = S.exams.length ? (S.exams.find((e) => /^Preboard 1 \d{4}-\d{2}$/.test(e.label)) || S.exams[0]).label : null;
+      $('exam').value = S.exam || '';
+      changed();
+    } catch (err) {
+      $('loadErr').hidden = false;
+      $('loadErr').replaceChildren(h('span', { class: 'icon' }, '!'), h('div', {}, h('b', {}, 'Could not load exams'), String(err.message || err), ' ',
+        h('button', { class: 'linkbtn', type: 'button', onclick: loadOptions }, 'Try again')));
+      $('exam').replaceChildren(h('option', {}, 'Unavailable'));
+    }
+  }
+
+  $('runBtn').addEventListener('click', async () => {
+    const p = plan();
+    if (!p) return;
+    $('runErr').textContent = '';
+    $('runBtn').disabled = true;
+    try {
+      const r = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        exam: S.exam,
+        grade_sections: p.everything ? [] : p.gradeSections,
+        workers: Number($('workers').value), max_students: Number($('maxStudents').value),
+      }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.statusText);
+      S.active = d; drawLive(d); poll();
+    } catch (err) {
+      $('runErr').textContent = String(err.message || err);
+    }
+    changed();
+  });
+
+  // ── progress ──
+  const fmtTime = (iso) => iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+  function elapsed(a, b) {
+    if (!a) return '';
+    const s = Math.max(0, Math.round(((b ? new Date(b) : new Date()) - new Date(a)) / 1000));
+    return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+  }
+  const PILL = { running: 'warn', done: 'ok', failed: 'bad', cancelled: 'slate', interrupted: 'slate' };
+  function drawLive(r) {
+    const box = $('live');
+    if (!r) { box.hidden = true; return; }
+    box.hidden = false;
+    const running = r.status === 'running';
+    const pct = r.total ? Math.round(100 * r.done / r.total) : 0;
+    box.replaceChildren(
+      h('div', { class: 'row', style: 'display:flex;justify-content:space-between;align-items:center;gap:12px' },
+        h('div', {}, h('h2', {}, r.exam), h('div', { class: 'sub' }, r.scope)),
+        h('span', { class: `pill ${PILL[r.status] || 'slate'}` }, running ? 'In progress' : r.phase)),
+      running || r.total ? h('div', { class: `progress ${running && !r.total ? 'indeterminate' : ''}` }, h('span', { style: `width:${running && !r.total ? 30 : (running ? pct : 100)}%` })) : null,
+      h('div', { class: 'stats' },
+        running ? h('span', {}, h('span', { class: 'spinner', style: 'vertical-align:-3px;margin-right:6px' }), r.phase) : null,
+        r.total ? h('span', {}, h('b', {}, `${r.done}/${r.total}`), ' subject-sections') : null,
+        r.checked ? h('span', {}, h('b', {}, r.checked), ' checked') : null,
+        r.skipped ? h('span', {}, h('b', {}, r.skipped), ' skipped (no such exam)') : null,
+        r.failed ? h('span', { style: 'color:var(--bad)' }, h('b', {}, r.failed), ' failed') : null,
+        h('span', {}, `elapsed ${elapsed(r.started_at, r.finished_at)}`)),
+      h('div', { class: 'actions' },
+        r.report_url ? h('a', { class: 'btn ok', href: r.report_url, target: '_blank', rel: 'noopener' }, 'Open report ↗') : null,
+        running ? h('button', { class: 'btn ghost', type: 'button', onclick: cancel }, 'Cancel run') : null,
+        !running ? h('button', { class: 'btn ghost', type: 'button', onclick: () => { S.shown = null; drawLive(null); } }, 'Close') : null),
+      h('details', { class: 'logbox', open: (S.logOpen ?? r.status === 'failed') || undefined,
+        ontoggle: (e) => { S.logOpen = e.target.open; } },
+        h('summary', {}, 'Run log'), h('pre', { class: 'log' }, (r.log_tail || []).join('\n') || 'Starting…'),
+        h('div', { class: 'note' }, 'Folder: ', h('code', {}, r.folder))),
+    );
+  }
+  async function cancel() {
+    if (!confirm('Cancel this run? Class-sections already finished are kept in the folder.')) return;
+    await fetch('/api/cancel', { method: 'POST' });
+    poll();
+  }
+
+  function drawRuns(runs) {
+    const tb = $('runs');
+    if (!runs.length) { tb.replaceChildren(h('tr', {}, h('td', { colspan: 5, class: 'sub' }, 'No runs yet.'))); return; }
+    tb.replaceChildren(...runs.map((r) => h('tr', {},
+      h('td', {}, fmtTime(r.started_at)),
+      h('td', { class: 'item' }, r.exam || '—'),
+      h('td', {}, r.scope),
+      h('td', {}, h('span', { class: `pill ${PILL[r.status] || 'slate'}` }, r.status === 'running' ? `In progress ${r.total ? r.done + '/' + r.total : ''}` : r.phase)),
+      h('td', {}, r.report_url ? h('a', { href: r.report_url, target: '_blank', rel: 'noopener' }, 'Open ↗') : '—'))));
+  }
+
+  let timer = null;
+  async function poll() {
+    clearTimeout(timer);
+    try {
+      const d = await (await fetch('/api/state')).json();
+      const wasActive = S.active;
+      S.active = d.active;
+      if (d.active) S.shown = d.active.id;
+      // Keep showing the run that just finished, with its report link.
+      const shown = d.active || (S.shown && d.runs.find((r) => r.id === S.shown)) || null;
+      drawLive(shown);
+      drawRuns(d.runs);
+      if (wasActive && !d.active) changed();
+      if (S.exams.length) changed();
+    } catch (_) { /* server stopped; keep last view */ }
+    timer = setTimeout(poll, S.active ? 2000 : 10000);
+  }
+
+  loadOptions();
+  poll();
+})();
+</script>
+</body>
+</html>

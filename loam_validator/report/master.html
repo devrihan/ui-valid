@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+/*__CSS__*/
+.card .subjects { font-size: 12.5px; color: var(--muted); margin-top: 2px; min-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .gs.big { font-size: 26px; }
+.skipped { margin-top: 26px; font-size: 13px; color: var(--muted); }
+.skipped summary { cursor: pointer; }
+.skipped ul { margin: 8px 0 0; padding-left: 18px; columns: 3 220px; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script id="data" type="application/json">/*__DATA__*/</script>
+<script>
+(() => {
+  // Master report for one exam across every class and section.
+  //   #/                      class cards (Class 9, 10, ...)
+  //   #/grade/<g>             section cards for that class
+  //   #/section/<g>/<sec>     detail: every subject's mismatches for that section
+  const DATA = JSON.parse(document.getElementById('data').textContent);
+
+  const GROUPS = [
+    ['individual_student_marks', 'Individual student marks', 'Each student’s total score on the exam.'],
+    ['section_average', 'Section average', 'Average of the section in that subject in this exam: section average card, dashboard class average, By Exam chart.'],
+    ['chapter_average', 'Chapter average', 'Class average per chapter (/chapter page and exam By Chapter chart).'],
+    ['question_stats', 'Question stats', 'Class average per question (/question page vs exam Analysis tab).'],
+    ['student_chapter_stats', 'Student chapter stats', 'Marks per student per chapter, and each student’s strongest / weakest chapter.'],
+    ['chapter_max_marks', 'Chapter max marks', 'Marks each chapter was worth in the exam.'],
+    ['question_max_marks', 'Question max marks', 'Marks each question was worth.'],
+    ['question_mapping', 'Question mapping', 'Which chapter and concept each question belongs to.'],
+    ['exam_overview', 'Exam overview', 'Dashboard row for this exam: max marks, date.'],
+    ['display_anomaly', 'Display anomalies', 'The page itself looks wrong: repeated bars or rows, rows left over after paging, unreadable values.'],
+    ['run_error', 'Run errors', 'Steps the validator could not complete. Values behind them were not checked.'],
+  ];
+  const GROUP_COLORS = {
+    individual_student_marks: '#e76e4f', section_average: '#133951', chapter_average: '#2a9d8f',
+    question_stats: '#4f46e5', student_chapter_stats: '#d97706', chapter_max_marks: '#0e7490',
+    question_max_marks: '#7c3aed', question_mapping: '#be185d', exam_overview: '#64748b',
+    display_anomaly: '#94a3b8', run_error: '#b91c1c',
+  };
+  const GROUP_TITLE = Object.fromEntries(GROUPS.map(([k, t]) => [k, t]));
+  const DATA_GROUPS = GROUPS.map(([g]) => g).filter((g) => g !== 'display_anomaly' && g !== 'run_error');
+
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') el.style.cssText = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid == null || kid === false) continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+  // replaceChildren() would print optional parts that are null as the text "null".
+  const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+  const byNum = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+
+  // ── data shaping ──────────────────────────────────────────────────────────
+  const classes = DATA.classes;              // one entry per subject × section
+  const issuesOf = (list) => list.flatMap((c) => c.issues.map((i) => ({ ...i, subject: c.subject })));
+  const hasRunError = (c) => c.status === 'failed' || c.issues.some((i) => i.group === 'run_error');
+  const compared = (list) => list.reduce((s, c) => s + DATA_GROUPS.reduce((t, g) => t + ((c.checks[g] || {}).compared || 0), 0), 0);
+
+  const grades = {};   // grade -> section -> [class entries]
+  for (const c of classes) ((grades[c.grade] ||= {})[c.section] ||= []).push(c);
+  const gradeList = Object.keys(grades).sort(byNum);
+  const inGrade = (g) => Object.values(grades[g] || {}).flat();
+
+  function statusPill(list) {
+    const n = issuesOf(list).length;
+    if (list.length && list.every((c) => c.status === 'failed')) return h('span', { class: 'pill bad' }, 'Run failed');
+    if (list.some(hasRunError)) return h('span', { class: 'pill warn' }, n ? plural(n, 'issue') + ' · partly checked' : 'Partly checked');
+    if (n === 0) return h('span', { class: 'pill ok' }, 'Clean');
+    return h('span', { class: 'pill bad' }, plural(n, 'issue'));
+  }
+  function countsByGroup(issues) {
+    const m = {};
+    for (const i of issues) m[i.group] = (m[i.group] || 0) + 1;
+    return m;
+  }
+  function stack(issues) {
+    const groups = Object.entries(countsByGroup(issues)).sort((a, b) => b[1] - a[1]);
+    const n = issues.length;
+    return [
+      h('div', { class: 'stack', title: groups.map(([g, k]) => `${GROUP_TITLE[g] || g}: ${k}`).join('\n') },
+        n ? groups.map(([g, k]) => h('span', { style: `width:${(100 * k / n).toFixed(2)}%;background:${GROUP_COLORS[g] || '#888'}` })) : null),
+      h('div', { class: 'tops' }, n
+        ? groups.slice(0, 2).map(([g, k]) => h('div', {}, `${k} · ${GROUP_TITLE[g] || g}`))
+        : h('div', {}, 'No mismatches found')),
+    ];
+  }
+  function kindClass(kind) {
+    if (kind === 'Database mismatch') return 'db';
+    if (kind === 'Missing on page') return 'missing';
+    if (kind === 'Pages disagree') return 'pages';
+    if (kind === 'Run error') return 'error';
+    return 'anomaly';
+  }
+
+  // ── home: class cards ─────────────────────────────────────────────────────
+  function renderHome() {
+    const app = document.getElementById('app');
+    const all = issuesOf(classes);
+    const sections = gradeList.reduce((s, g) => s + Object.keys(grades[g]).length, 0);
+    const runErrors = classes.filter(hasRunError).length;
+    fill(app, 
+      topbar(),
+      h('h1', {}, `${DATA.exam} · Data validation`),
+      h('p', { class: 'sub' }, `${plural(gradeList.length, 'class', 'classes')}, ${plural(sections, 'section')}, ${plural(classes.length, 'subject-section')} · generated ${DATA.generated_at}`),
+      dbBanner(),
+      h('div', { class: 'kpis' },
+        kpi('Classes', gradeList.length),
+        kpi('Sections', sections),
+        kpi('Values compared', compared(classes)),
+        kpi('Issues found', all.length, all.length ? 'bad' : 'ok'),
+        kpi('Subject-sections with run errors', runErrors, runErrors ? 'bad' : 'ok'),
+      ),
+      gradeList.length
+        ? h('div', { class: 'grid' }, gradeList.map(gradeCard))
+        : h('div', { class: 'empty' }, h('div', {}, `No class-section was checked for ${DATA.exam}.`)),
+      skippedNote(DATA.skipped),
+      footer(),
+    );
+  }
+
+  function gradeCard(g) {
+    const list = inGrade(g);
+    const issues = issuesOf(list);
+    const secs = Object.keys(grades[g]).sort(byNum);
+    const subjects = [...new Set(list.map((c) => c.subject))].sort();
+    return h('a', { class: 'card', href: `#/grade/${encodeURIComponent(g)}`, 'aria-label': `Class ${g}: ${plural(issues.length, 'issue')}` },
+      h('div', { class: 'row' }, h('span', { class: 'gs big' }, `Class ${g}`), statusPill(list)),
+      h('div', { class: 'subjects', title: subjects.join(', ') }, `${plural(secs.length, 'section')} · ${plural(subjects.length, 'subject')}`),
+      h('div', { class: `count ${issues.length ? '' : 'zero'}` }, h('b', {}, issues.length), issues.length === 1 ? 'issue' : 'issues'),
+      stack(issues));
+  }
+
+  // ── class: section cards ──────────────────────────────────────────────────
+  function renderGrade(g) {
+    if (!grades[g]) { location.hash = ''; return; }
+    const app = document.getElementById('app');
+    const list = inGrade(g);
+    const issues = issuesOf(list);
+    const secs = Object.keys(grades[g]).sort(byNum);
+    fill(app, 
+      topbar(),
+      h('a', { class: 'back', href: '#' }, '← All classes'),
+      h('div', { class: 'detail-head' },
+        h('div', {},
+          h('div', { class: 'crumbs' }, DATA.exam),
+          h('h1', {}, `Class ${g}`),
+          h('p', { class: 'sub' }, `${plural(secs.length, 'section')} · ${plural(issues.length, 'issue')} · ${compared(list).toLocaleString()} values compared`)),
+        statusPill(list)),
+      h('div', { class: 'grid' }, secs.map((s) => sectionCard(g, s))),
+      skippedNote(DATA.skipped.filter((x) => x.grade === g)),
+    );
+  }
+
+  function sectionCard(g, s) {
+    const list = grades[g][s];
+    const issues = issuesOf(list);
+    const subjects = list.map((c) => c.subject).sort();
+    return h('a', { class: 'card', href: `#/section/${encodeURIComponent(g)}/${encodeURIComponent(s)}`, 'aria-label': `${g}-${s}: ${plural(issues.length, 'issue')}` },
+      h('div', { class: 'row' }, h('span', { class: 'gs' }, `${g}-${s}`), statusPill(list)),
+      h('div', { class: 'subjects', title: subjects.join(', ') }, subjects.join(', ')),
+      h('div', { class: `count ${issues.length ? '' : 'zero'}` }, h('b', {}, issues.length), issues.length === 1 ? 'issue' : 'issues'),
+      stack(issues));
+  }
+
+  // ── section: detail report ────────────────────────────────────────────────
+  const state = { subject: 'all', q: '', open: new Set(), showAll: new Set() };
+
+  function renderSection(g, s) {
+    const list = ((grades[g] || {})[s] || []).slice().sort((a, b) => a.subject.localeCompare(b.subject));
+    if (!list.length) { location.hash = ''; return; }
+    if (state.subject !== 'all' && !list.some((c) => c.subject === state.subject)) state.subject = 'all';
+    const app = document.getElementById('app');
+    const pick = () => list.filter((c) => state.subject === 'all' || c.subject === state.subject);
+
+    const head = h('div', { class: 'detail-head' },
+      h('div', {},
+        h('div', { class: 'crumbs' }, h('a', { href: '#' }, DATA.exam), ' › ', h('a', { href: `#/grade/${encodeURIComponent(g)}` }, `Class ${g}`)),
+        h('h1', {}, `${g}-${s} · ${DATA.exam}`),
+        h('p', { class: 'sub' }, `${plural(list.length, 'subject')}: ${list.map((c) => c.subject).join(', ')} · ${list.reduce((t, c) => t + c.values, 0).toLocaleString()} values read`)),
+      statusPill(list));
+
+    const subjectButtons = ['all', ...list.map((c) => c.subject)].map((sub) => h('button', {
+      type: 'button', 'aria-pressed': String(state.subject === sub),
+      onclick: () => { state.subject = sub; renderSection(g, s); },
+    }, sub === 'all' ? 'All subjects' : sub));
+
+    const sel = pick();
+    const chips = h('div', { class: 'chips' }, GROUPS
+      .filter(([grp]) => DATA_GROUPS.includes(grp) && sel.some((c) => (c.checks[grp] || {}).compared))
+      .map(([grp, title]) => {
+        const comp = sel.reduce((t, c) => t + ((c.checks[grp] || {}).compared || 0), 0);
+        const failed = sel.reduce((t, c) => t + ((c.checks[grp] || {}).failed || 0), 0);
+        return h('span', { class: `chip ${failed ? 'fail' : 'pass'}` },
+          h('span', { class: 'mark' }, failed ? '✕' : '✓'), title,
+          h('span', { class: 'n' }, failed ? `${failed} of ${comp}` : `${comp} ok`));
+      }));
+
+    const search = h('input', {
+      class: 'search', type: 'search', placeholder: 'Search item, value, page…', value: state.q,
+      oninput: (ev) => { state.q = ev.target.value; drawGroups(); }, 'aria-label': 'Search issues',
+    });
+    const groupsBox = h('div', {});
+    fill(app, 
+      topbar(),
+      h('a', { class: 'back', href: `#/grade/${encodeURIComponent(g)}` }, `← Class ${g} sections`),
+      head,
+      DATA.db_compared ? null : dbBanner(),
+      list.length > 1 ? h('div', { class: 'controls' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'Subject' }, subjectButtons)) : null,
+      h('div', { class: 'section-title' }, 'Checks run'),
+      chips.childElementCount ? chips : h('p', { class: 'sub' }, 'No values could be compared.'),
+      h('div', { class: 'section-title' }, 'Mismatches by type'),
+      h('div', { class: 'controls' }, search,
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => document.querySelectorAll('details.group').forEach((d) => (d.open = true)) }, 'Expand all'),
+        h('button', { class: 'linkbtn', type: 'button', onclick: () => document.querySelectorAll('details.group').forEach((d) => (d.open = false)) }, 'Collapse all')),
+      groupsBox,
+      h('div', { class: 'foot' }, 'Files (values, screenshots): ',
+        sel.map((c) => h('div', {}, `${c.subject}: `, h('code', {}, c.folder)))),
+    );
+
+    function matches(i) {
+      if (!state.q) return true;
+      const q = state.q.toLowerCase();
+      return [i.subject, i.item, i.field, i.shown, i.expected, i.where, i.other_where, i.note, i.kind]
+        .some((v) => v && String(v).toLowerCase().includes(q));
+    }
+    function drawGroups() {
+      groupsBox.replaceChildren();
+      const all = issuesOf(sel);
+      const shown = all.filter(matches);
+      if (!shown.length) {
+        groupsBox.append(h('div', { class: 'empty' }, h('div', { class: 'big' }, '✓'),
+          h('div', {}, all.length ? 'No issues match this filter.' : 'No mismatches found.')));
+        return;
+      }
+      const multi = sel.length > 1;
+      for (const [grp, title, desc] of GROUPS.concat([['other', 'Other', '']])) {
+        const rows = shown.filter((i) => (i.group in GROUP_TITLE ? i.group : 'other') === grp);
+        if (!rows.length) continue;
+        const key = `${g}-${s}:${state.subject}:${grp}`;
+        const limit = state.showAll.has(key) ? rows.length : 100;
+        groupsBox.append(h('details', {
+          class: `group ${grp === 'display_anomaly' ? 'anomaly' : ''}`,
+          open: state.open.has(key) || state.open.size === 0,
+          ontoggle: (ev) => { ev.target.open ? state.open.add(key) : state.open.delete(key); },
+        },
+          h('summary', {}, h('span', { class: 'chev' }, '›'),
+            h('div', {}, h('div', { class: 'gtitle' }, title), desc ? h('div', { class: 'gdesc' }, desc) : null),
+            h('span', { class: 'gcount' }, rows.length)),
+          h('div', { class: 'tablewrap' }, issueTable(rows.slice(0, limit), multi)),
+          rows.length > limit ? h('div', { class: 'more' }, `Showing ${limit} of ${rows.length}.`,
+            h('button', { class: 'linkbtn', type: 'button', onclick: () => { state.showAll.add(key); state.open.add(key); drawGroups(); } }, 'Show all')) : null));
+      }
+    }
+    drawGroups();
+  }
+
+  function valueCell(text, cls) {
+    if (text == null || text === '') return h('td', { class: `val ${cls}` }, '—');
+    const s = String(text);
+    return h('td', { class: `val ${cls}` }, s.length > 40 ? h('span', { class: 'multi' }, s) : s);
+  }
+  function issueTable(rows, showSubject) {
+    return h('table', {},
+      h('thead', {}, h('tr', {},
+        h('th', {}, 'Type'), showSubject ? h('th', {}, 'Subject') : null, h('th', {}, 'Item'), h('th', {}, 'Field'),
+        h('th', {}, 'Page shows'), h('th', {}, 'Database / other page'), h('th', {}, 'Where'))),
+      h('tbody', {}, rows.map((i) => h('tr', {},
+        h('td', {}, h('span', { class: `kind ${kindClass(i.kind)}` }, i.kind)),
+        showSubject ? h('td', {}, i.subject) : null,
+        h('td', { class: 'item' }, i.item || '—'),
+        h('td', {}, i.field || '—'),
+        valueCell(i.shown, i.kind === 'Pages disagree' ? '' : 'shown'),
+        valueCell(i.expected, i.kind === 'Pages disagree' ? '' : 'exp'),
+        h('td', { class: 'where' },
+          h('span', {}, i.where || ''),
+          i.other_where ? h('span', { class: 'arrow' }, `vs ${i.other_where}`) : null,
+          i.note ? h('div', { class: 'note' }, i.note) : null)))));
+  }
+
+  // ── shared ────────────────────────────────────────────────────────────────
+  function kpi(label, value, tone) {
+    return h('div', { class: `kpi ${tone || ''}` }, h('div', { class: 'label' }, label), h('div', { class: 'value' }, value.toLocaleString()));
+  }
+  function topbar() {
+    return h('div', { class: 'topbar' },
+      h('a', { class: 'brand', href: '#' }, h('span', { class: 'dot' }, 'L'), 'LOAM data validation'),
+      h('span', { class: 'meta' }, DATA.generated_at));
+  }
+  function dbBanner() {
+    return DATA.db_compared
+      ? h('div', { class: 'banner ok' }, h('span', { class: 'icon' }, '✓'), h('div', {}, h('b', {}, 'Compared against PostgreSQL'), DATA.db_note))
+      : h('div', { class: 'banner warn' }, h('span', { class: 'icon' }, '!'), h('div', {}, h('b', {}, 'Database comparison not run'), DATA.db_note));
+  }
+  function skippedNote(list) {
+    if (!list || !list.length) return null;
+    return h('details', { class: 'skipped' },
+      h('summary', {}, `${plural(list.length, 'subject-section')} did not list ${DATA.exam} and were skipped`),
+      h('ul', {}, list.slice().sort((a, b) => byNum(a.grade_section, b.grade_section) || a.subject.localeCompare(b.subject))
+        .map((x) => h('li', {}, `${x.grade_section} · ${x.subject}`))));
+  }
+  function footer() {
+    return h('p', { class: 'foot' }, 'Run folder: ', h('code', {}, DATA.run_dir));
+  }
+
+  function route() {
+    const hash = location.hash;
+    let m;
+    if ((m = hash.match(/^#\/section\/([^/]+)\/([^/]+)/))) {
+      state.q = ''; state.open = new Set(); state.showAll = new Set();
+      renderSection(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+    } else if ((m = hash.match(/^#\/grade\/([^/]+)/))) {
+      renderGrade(decodeURIComponent(m[1]));
+    } else {
+      renderHome();
+    }
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+  route();
+})();
+</script>
+</body>
+</html>

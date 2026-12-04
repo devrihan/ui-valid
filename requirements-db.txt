@@ -1,0 +1,2 @@
+# Install only once PostgreSQL credentials are available.
+psycopg[binary]>=3.2
